@@ -1,0 +1,122 @@
+#import "../../ios/parser/ENRMMarkdownParser.h"
+#import "../../ios/parser/MarkdownASTNode.h"
+#import "../../ios/styles/StyleConfig.h"
+#import "../../ios/utils/ENRMTextRenderer.h"
+#import "../../ios/utils/HTMLGenerator.h"
+#import "../../ios/utils/LastElementUtils.h"
+#import "../../ios/utils/MarkdownASTSerializer.h"
+#import <XCTest/XCTest.h>
+
+@interface ENRMClipboardExportTests : XCTestCase
+@end
+
+@implementation ENRMClipboardExportTests
+
+- (void)testTableLineBreaksAreExportedAsHTMLBreaks
+{
+  for (NSString *separator in @[ @"\n", @"\r", @"\r\n", @"\u2028", @"\u2029" ]) {
+    NSAttributedString *text =
+        [[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"first%@second", separator]];
+    NSString *html = generateTableHTML(@[ @[ @{@"attributedText" : text} ] ], [[StyleConfig alloc] init]);
+    XCTAssertTrue([html containsString:@"first<br>second"], @"%@", html);
+    XCTAssertFalse([html containsString:@"<br><br>"], @"%@", html);
+  }
+}
+
+- (void)testEscapedCharactersAndLineBreaksShareOneRun
+{
+  NSAttributedString *text = [[NSAttributedString alloc] initWithString:@"a & b\nc <d>"];
+  NSString *html = generateTableHTML(@[ @[ @{@"attributedText" : text} ] ], [[StyleConfig alloc] init]);
+  XCTAssertTrue([html containsString:@"a &amp; b<br>c &lt;d&gt;"], @"%@", html);
+}
+
+- (void)testTableHTMLDeclaresItsEncoding
+{
+  NSAttributedString *text = [[NSAttributedString alloc] initWithString:@"한글 표"];
+  NSString *html = generateTableHTML(@[ @[ @{@"attributedText" : text} ] ], [[StyleConfig alloc] init]);
+  XCTAssertTrue([html containsString:@"<meta charset=\"UTF-8\">"], @"%@", html);
+
+  // No NSCharacterEncodingDocumentAttribute: a paste gets only the bytes, so the markup has to name their encoding.
+  NSError *error = nil;
+  NSAttributedString *pasted =
+      [[NSAttributedString alloc] initWithData:[html dataUsingEncoding:NSUTF8StringEncoding]
+                                       options:@{NSDocumentTypeDocumentAttribute : NSHTMLTextDocumentType}
+                            documentAttributes:nil
+                                         error:&error];
+  XCTAssertNotNil(pasted, @"%@", error);
+  XCTAssertTrue([pasted.string containsString:@"한글 표"], @"%@", pasted.string);
+}
+
+- (NSString *)htmlForMarkdown:(NSString *)markdown
+{
+  MarkdownASTNode *ast = [[[ENRMMarkdownParser alloc] init] parseMarkdown:markdown
+                                                                    flags:[ENRMMd4cFlags defaultFlags]
+                                                                    isGFM:YES];
+  StyleConfig *config = [[StyleConfig alloc] init];
+  ENRMRenderResult *result = ENRMRenderASTNodes(ast.children, config, NO, YES, 0, NSLineBreakStrategyStandard, 0);
+  return generateHTML(result.attributedText, config);
+}
+
+- (void)testHardBreaksStayInsideTheirBlock
+{
+  NSString *paragraph = [self htmlForMarkdown:@"line one  \nline two\n\npara two"];
+  XCTAssertTrue([paragraph containsString:@"line one<br>line two</p>"], @"%@", paragraph);
+  XCTAssertFalse([paragraph containsString:@"<br></p>"], @"%@", paragraph);
+
+  NSString *list = [self htmlForMarkdown:@"- item one  \n  item two\n- item three"];
+  XCTAssertTrue([list containsString:@"item one<br>item two</li>"], @"%@", list);
+  XCTAssertEqual([list componentsSeparatedByString:@"<li"].count, 3u, @"%@", list);
+}
+
+- (void)testCodeBlockNewlinesRemainLiteral
+{
+  NSAttributedString *text = [[NSAttributedString alloc] initWithString:@"first\nsecond"
+                                                             attributes:@{CodeBlockAttributeName : @YES}];
+  NSString *html = generateHTML(text, [[StyleConfig alloc] init]);
+  XCTAssertFalse([html containsString:@"<br>"], @"%@", html);
+  XCTAssertTrue([html containsString:@"first\nsecond"], @"%@", html);
+}
+
+- (void)testSerializedTableFormulaKeepsInlineDelimiters
+{
+  MarkdownASTNode *formula = [[MarkdownASTNode alloc] initWithType:MarkdownNodeTypeLatexMathInline];
+  MarkdownASTNode *text = [[MarkdownASTNode alloc] initWithType:MarkdownNodeTypeText];
+  text.content = @"x_1";
+  [formula addChild:text];
+  MarkdownASTNode *cell = [[MarkdownASTNode alloc] initWithType:MarkdownNodeTypeTableCell];
+  [cell addChild:formula];
+  XCTAssertEqualObjects(markdownFromASTNodeChildren(cell), @"$x_1$");
+
+  MarkdownASTNode *strong = [[MarkdownASTNode alloc] initWithType:MarkdownNodeTypeStrong];
+  [strong addChild:formula];
+  MarkdownASTNode *nestedCell = [[MarkdownASTNode alloc] initWithType:MarkdownNodeTypeTableCell];
+  [nestedCell addChild:strong];
+  XCTAssertEqualObjects(markdownFromASTNodeChildren(nestedCell), @"**$x_1$**");
+}
+
+- (void)testSerializedTableCellsKeepLineEndingEntities
+{
+  // Each source cell and how it copies; a decoded line ending would otherwise end the row.
+  NSArray<NSArray<NSString *> *> *cases = @[
+    @[ @"one&#10;two", @"one&#10;two" ],
+    @[ @"one&NewLine;two", @"one&#10;two" ],
+    @[ @"one&#13;two", @"one&#13;two" ],
+    @[ @"one&#13;&#10;two", @"one&#13;&#10;two" ],
+    @[ @"a\\\\&#10;b", @"a\\\\&#10;b" ],
+    @[ @"one<br>two", @"one<br>two" ],
+  ];
+  NSMutableString *markdown = [NSMutableString stringWithString:@"| h |\n|---|\n"];
+  for (NSArray<NSString *> *pair in cases)
+    [markdown appendFormat:@"| %@ |\n", pair[0]];
+  MarkdownASTNode *ast = [[[ENRMMarkdownParser alloc] init] parseMarkdown:markdown
+                                                                    flags:[ENRMMd4cFlags defaultFlags]
+                                                                    isGFM:YES];
+  MarkdownASTNode *table = ast.children.firstObject;
+  XCTAssertEqual(table.type, MarkdownNodeTypeTable);
+  NSArray<MarkdownASTNode *> *rows = table.children.lastObject.children;
+  XCTAssertEqual(rows.count, cases.count);
+  for (NSUInteger i = 0; i < MIN(rows.count, cases.count); i++)
+    XCTAssertEqualObjects(markdownFromTableCellNode(rows[i].children.firstObject), cases[i][1], @"%@", cases[i][0]);
+}
+
+@end

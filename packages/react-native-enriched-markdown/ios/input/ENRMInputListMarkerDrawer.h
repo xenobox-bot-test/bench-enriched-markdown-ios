@@ -1,0 +1,34 @@
+#pragma once
+
+#import "ENRMBlockRange.h"
+#import "ENRMInputDecorationDrawer.h"
+#import "ENRMInputFormatterStyle.h"
+#import "ENRMUIKit.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Draws list markers (bullets / ordered numbers / checkboxes) into the head-indent column.
+@interface ENRMInputListMarkerDrawer : NSObject <ENRMInputDecorationDrawer>
+
+@property (nonatomic, strong, nullable) ENRMInputFormatterStyle *style;
+@property (nonatomic, copy, nullable) ENRMBlockRange *emptyBullet;
+@property (nonatomic, strong, nullable) UIFont *emptyBulletFont;
+@property (nonatomic, strong, nullable) RCTUIColor *emptyBulletColor;
+@property (nonatomic, assign) BOOL emptyBulletRTL;
+@property (nonatomic, assign) CGFloat listItemSpacing;
+
+- (NSUInteger)taskItemLocationWithCheckboxAtPoint:(CGPoint)point layoutManager:(NSLayoutManager *)layoutManager;
+
+#if !TARGET_OS_OSX
+/// Shows or updates a subview overlay that draws the trailing empty line's
+/// bullet.  drawGlyphsForGlyphRange: clips to the glyph area, which excludes
+/// the extra line fragment -- a subview is immune to that clipping.
+- (void)showTrailingBulletInTextView:(UITextView *)textView
+                       textContainer:(NSTextContainer *)container
+                            usedRect:(CGRect)usedRect;
+- (void)hideTrailingBullet;
+#endif
+
+@end
+
+NS_ASSUME_NONNULL_END

@@ -1,0 +1,71 @@
+plugins {
+  id "com.android.library"
+}
+
+android {
+  namespace = "com.swmansion.enriched.markdown.parser"
+
+  compileSdk = rootProject.ext.compileSdkVersion
+
+  defaultConfig {
+    minSdk = rootProject.ext.minSdkVersion
+    consumerProguardFiles("consumer-rules.pro")
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    externalNativeBuild {
+      cmake {
+        cppFlags("-std=c++17")
+        arguments("-DANDROID_STL=c++_shared")
+      }
+    }
+
+    ndk {
+      abiFilters.addAll(rootProject.ext.abiFilters)
+    }
+  }
+
+  buildFeatures {
+    prefab = true
+  }
+
+  packaging {
+    jniLibs {
+      pickFirsts += ["**/libc++_shared.so", "**/libfbjni.so"]
+    }
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled = false
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+  }
+
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+    }
+  }
+
+  ndkVersion = rootProject.ext.ndkVersion
+}
+
+dependencies {
+  // Prefab for CMake only; runtime .so files are packaged via externalNativeBuild.
+  compileOnly("com.facebook.fbjni:fbjni:0.7.0")
+
+  androidTestImplementation("junit:junit:4.13.2")
+  androidTestImplementation("androidx.test:core:1.6.1")
+  androidTestImplementation("androidx.test.ext:junit:1.2.1")
+  androidTestImplementation("androidx.test:runner:1.6.2")
+}
