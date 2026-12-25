@@ -12,6 +12,7 @@ concurrency:
 
 env:
   SPM_XCODE_VERSION: '26.6'
+  TURBO_ENV_MODE: loose
   SPM_REDUCED_FEATURES: '{"enableMath": false, "enableVideo": false, "codeHighlightLanguages": ["swift"]}'
 
 jobs:
