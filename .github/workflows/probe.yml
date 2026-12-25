@@ -1,0 +1,29 @@
+name: Node fetch probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    env:
+      URL: https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.26.3.tar.gz
+      SCRIPT: 'fetch(process.env.URL).then(r=>console.log(process.version,r.status),e=>console.log(process.version,"FAILED",e.cause?.code,e.cause?.message))'
+    steps:
+      - name: Settings and curl
+        run: |
+          echo "NODE_USE_ENV_PROXY=${NODE_USE_ENV_PROXY:-unset}"
+          [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ] && echo "proxy variable set" || echo "proxy variable unset"
+          curl -sL -o /dev/null -w 'curl %{http_code}\n' "$URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.20.0
+      - run: node -e "$SCRIPT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+      - run: node -e "$SCRIPT"
